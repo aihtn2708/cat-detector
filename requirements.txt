@@ -1,0 +1,7 @@
+ultralytics>=8.3
+gradio>=5.0
+opencv-python
+pillow
+numpy
+# opentelemetry-api 1.46 breaks FastAPI 0.165 (Gradio fails to start); remove once fixed upstream
+opentelemetry-api<1.46
