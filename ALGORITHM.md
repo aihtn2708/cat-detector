@@ -2,6 +2,8 @@
 
 This document walks through every stage of the recognition pipeline as it runs in `core.py` and `live.py`, with the formulas, the settings that control each stage, and a worked example with real numbers. For a plain-language version with pictures, see ["How it works, explained simply" in the README](README.md#how-it-works-explained-simply). The reference numbers in square brackets, like [8], match the [list at the end](#references).
 
+> **A note from me.** I wrote this document while teaching myself computer vision from the ground up, and this cat detector is the project where I started. My goal is to learn the fundamentals properly and then apply them quickly to real things around us. Everything here is my own understanding, checked against the [references](#references) as carefully as I can, but I'm a learner, so read it critically and trust the original papers where they differ. This is a learning project, not a production system; see the [disclaimer in the README](README.md#disclaimer).
+
 ## Before you start: what to learn first
 
 This document assumes some background. If a topic below is new to you, learn it first: each one takes an evening to a weekend with the free resources listed, and together they cover everything used in the sections that follow. If you only want the intuition, the [README guide](README.md#how-it-works-explained-simply) needs none of this.

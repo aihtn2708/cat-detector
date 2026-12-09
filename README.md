@@ -7,6 +7,16 @@ Throughout this guide, the example household has two cats:
 - **Mướp**, an orange tabby with stripes
 - **Bò**, a black-and-white "tuxedo" cat (Bò means "cow" in Vietnamese, after the black and white patches)
 
+## About this project
+
+This is the project where I started teaching myself **computer vision**, the field of making computers understand images.
+
+I wanted to learn it properly, from the basics: what a pixel really is, how a network learns patterns, and how a detector finds an object. I also didn't want to stay in theory for months before building anything. So I picked something real from my own home, telling my two cats apart, and built it while learning each piece. Every idea in the guide below is one I had to understand to make this project work.
+
+That's the approach I want to keep: **learn the fundamentals, then quickly apply them to real things around us**. If you're starting out in computer vision too, I hope this project shows that you can build something useful early, and understand why it works as you go.
+
+> **Please read the [disclaimer](#disclaimer)** before using this project for anything beyond learning.
+
 ## What it does, in three steps
 
 1. **Spot the cat.** The app looks at the picture and draws a box around every cat it can see.
@@ -278,6 +288,16 @@ data/cats/      your photos (one folder per cat), created when you add photos
 - **The webcam won't open.** Close other apps that use the camera (Zoom, Teams). If you have more than one camera, try `start_live.bat --camera 1`.
 - **It's slow.** Use a smaller picture: `python live.py --width 640`. If you have an NVIDIA graphics card, the app can use it to run much faster.
 - **A cat isn't found at all.** Make the app less strict about spotting cats: `python live.py --conf 0.25`. It works best when the whole cat is visible.
+
+## Disclaimer
+
+- **A learning project.** I built this while teaching myself computer vision. It is shared for learning and personal fun. It is not a finished product and hasn't been tested for reliability or safety.
+- **No guarantee of accuracy.** The app can and will make mistakes: naming the wrong cat, missing a cat, or calling a cushion a cat. Don't rely on it for anything important, such as your pets' health or safety, or home security.
+- **My explanations are a learner's explanations.** I've tried to explain each idea correctly and to point to the original research, but I simplify a lot and may have got details wrong. When in doubt, trust the [references](#references) over my wording, and corrections are very welcome.
+- **The example cats are partly simulated.** "Mướp" is a free sample photo of a cat called Chelsea, and "Bò" is the same photo recoloured. Two charts are *simulated* and labelled as such. Results with real photos will differ.
+- **Privacy.** Everything runs on your own computer and nothing is uploaded. Still, it uses a camera: only point it at people who know about it and agree, and follow the privacy rules where you live.
+- **Third-party software and licences.** This project relies on open-source software, mainly [Ultralytics YOLO](https://github.com/ultralytics/ultralytics), which is licensed under **AGPL-3.0**, plus PyTorch, OpenCV, Gradio and NumPy. The pretrained models were made by Ultralytics and trained on public datasets (COCO and ImageNet). Check their licences before using this project or its models in anything you publish or sell. I'm not affiliated with Ultralytics or any of the researchers cited.
+- **Use at your own risk.** This software is provided as is, without warranty of any kind.
 
 ## References
 
