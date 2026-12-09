@@ -291,7 +291,7 @@ else:                          → best, conf_best
 
 `threshold` is `UNKNOWN_THRESHOLD` (0.60), also adjustable with the slider in tab 4 and the + / − keys in the live window.
 
-The order matters. Confidence is *relative*: it only says which of your cats is the better match, and it always adds up to 100%. A stranger cat can still get "99% Gray" if it is slightly closer to Gray than to Mướp. The floor is *absolute*: it checks the raw similarity against what is normal for that cat, so it catches strangers.
+The order matters. Confidence is *relative*: it only says which of your cats is the better match, and it always adds up to 100%. A stranger cat can still get "99% Xám" if it is slightly closer to Xám than to Mướp. The floor is *absolute*: it checks the raw similarity against what is normal for that cat, so it catches strangers.
 
 ---
 
@@ -306,23 +306,23 @@ To make the arithmetic visible, imagine fingerprints with 3 numbers instead of 5
 | Mướp 1 | 0.943 | 0.314 | 0.105 |
 | Mướp 2 | 0.873 | 0.436 | 0.218 |
 | Mướp 3 | 0.921 | 0.217 | 0.325 |
-| Gray 1 | 0.206 | 0.928 | 0.309 |
-| Gray 2 | 0.318 | 0.848 | 0.424 |
-| Gray 3 | 0.101 | 0.858 | 0.504 |
+| Xám 1 | 0.206 | 0.928 | 0.309 |
+| Xám 2 | 0.318 | 0.848 | 0.424 |
+| Xám 3 | 0.101 | 0.858 | 0.504 |
 
-Think of f₁ as "orange-ness", f₂ as "grey-ness" and f₃ as "white patches". Mướp's photos point mostly along f₁, Gray's along f₂.
+Think of f₁ as "orange-ness", f₂ as "grey-ness" and f₃ as "white patches". Mướp's photos point mostly along f₁, Xám's along f₂.
 
-**Floors learned at Train.** Each Mướp photo's average similarity to the other two Mướp photos is 0.977, 0.976 and 0.970; the 5th percentile is 0.971, so Mướp's floor is 0.971 − 0.05 = **0.921**. Gray's comes out at **0.924** the same way.
+**Floors learned at Train.** Each Mướp photo's average similarity to the other two Mướp photos is 0.977, 0.976 and 0.970; the 5th percentile is 0.971, so Mướp's floor is 0.971 − 0.05 = **0.921**. Xám's comes out at **0.924** the same way.
 
 **Three new frames**
 
-| Frame | Fingerprint | Similarity to Mướp 1, 2, 3 | Similarity to Gray 1, 2, 3 | Mướp score | Gray score | Confidence | Result |
+| Frame | Fingerprint | Similarity to Mướp 1, 2, 3 | Similarity to Xám 1, 2, 3 | Mướp score | Xám score | Confidence | Result |
 |---|---|---|---|---|---|---|---|
 | A: Mướp at the bowl | (0.925, 0.315, 0.210) | 0.994, 0.991, 0.989 | 0.549, 0.651, 0.470 | 0.991 | 0.557 | Mướp 100% | **Mướp 100%** |
 | B: blurry, half in shadow | (0.654, 0.654, 0.381) | 0.862, 0.939, 0.867 | 0.860, 0.924, 0.819 | 0.889 | 0.868 | Mướp 75% | **Unknown** (0.889 < Mướp's floor 0.921) |
-| C: a white neighbour's cat | (0.102, 0.205, 0.973) | 0.263, 0.391, 0.455 | 0.513, 0.619, 0.677 | 0.370 | 0.603 | Gray 100% | **Unknown** (0.603 < Gray's floor 0.924) |
+| C: a white neighbour's cat | (0.102, 0.205, 0.973) | 0.263, 0.391, 0.455 | 0.513, 0.619, 0.677 | 0.370 | 0.603 | Xám 100% | **Unknown** (0.603 < Xám's floor 0.924) |
 
-Mướp's score for frame B is the mean of all three similarities (0.862 + 0.939 + 0.867) / 3 = 0.889; Gray's is 0.868. The gap of 0.022 gives e^(0.022 / 0.02) ≈ 3.0, so Mướp gets 3.0 / (3.0 + 1) ≈ 75%.
+Mướp's score for frame B is the mean of all three similarities (0.862 + 0.939 + 0.867) / 3 = 0.889; Xám's is 0.868. The gap of 0.022 gives e^(0.022 / 0.02) ≈ 3.0, so Mướp gets 3.0 / (3.0 + 1) ≈ 75%.
 
 Step by step for frame A's first similarity:
 
@@ -334,7 +334,7 @@ Step by step for frame A's first similarity:
 
 Frame B shows the floor at work even when confidence looks acceptable: 75% would pass the 0.60 threshold, but the raw similarity of 0.889 is lower than any real Mướp photo produced in training, so the app refuses to guess. With a larger `UNKNOWN_MARGIN` (for example 0.08, floor 0.891) the result would still be Unknown; at 0.10 (floor 0.871) it would become **Mướp 75%**.
 
-Frame C shows why confidence alone is not enough: the stranger gets "Gray 100%", because it is *relatively* closer to Gray, but its similarity of 0.603 is far below anything a real Gray photo produces.
+Frame C shows why confidence alone is not enough: the stranger gets "Xám 100%", because it is *relatively* closer to Xám, but its similarity of 0.603 is far below anything a real Xám photo produces.
 
 ---
 

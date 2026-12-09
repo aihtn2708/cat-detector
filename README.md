@@ -10,7 +10,8 @@ Everything runs locally. No GPU or cloud needed.
 3. **Compare.** Each new cat is compared with the fingerprints from your photos, and the closest match wins.
 
 Because step 3 is only a comparison, "training" takes seconds and works with 15 to 30 photos per cat.
-For the full explanation, see [How recognition works](#how-recognition-works) and [How YOLO works](#how-yolo-works) below.
+
+Throughout this README the example uses two cats: **Mướp**, an orange tabby, and **Xám**, a grey cat. For the full explanation, see the [illustrated walkthrough](#illustrated-walkthrough-how-a-computer-sees-and-learns), [How recognition works](#how-recognition-works) and [How YOLO works](#how-yolo-works) below.
 
 ## Setup (once)
 
@@ -47,6 +48,152 @@ Labels you'll see:
 - Each photo should show only **that one cat**. If both cats are in a photo, the biggest one is used.
 - If one of your own cats keeps showing as **Unknown**, raise `UNKNOWN_MARGIN` in `core.py`, for example to `0.08`.
 - If your two cats look very similar (same colour), use more photos and try `EMBEDDER_WEIGHTS = "yolo11m-cls.pt"` in `core.py`.
+
+## Illustrated walkthrough: how a computer sees and learns
+
+This section follows one photo of Mướp through the whole system, from raw pixels to the name on the screen. Every figure was produced by running this project's real models (YOLO11n and YOLO11s-cls) on the photo, except the two marked *simulated*.
+
+> **About the example photos.** Mướp is played by "Chelsea the cat", a CC0 photo by Stefan van der Walt from the scikit-image sample data. Xám is the same photo recoloured grey, so the only difference between the two "cats" is fur colour. Real cats also differ in face shape, markings and size, so with your own photos the two groups are usually *further* apart than in these figures.
+
+### 1. To a computer, an image is just numbers
+
+![A photo of Mướp, an 8×8 patch zoomed in, and the red-channel numbers of that patch](docs/images/01_pixels.png)
+
+A colour photo is a grid of pixels, and each pixel is three numbers from 0 to 255: red, green and blue. This photo of Mướp is 451 × 300 pixels × 3 colours = **405,900 numbers**. The patch above sits at the edge of her eye: the numbers drop from about 140 to about 20 as the pixels go from fur to dark pupil.
+
+The model never sees "a cat". It only sees these numbers, and everything it does is arithmetic on them. The hard question of computer vision is: **which arithmetic turns 405,900 numbers into "this is Mướp"?**
+
+### 2. Convolution: a small filter that slides over the image
+
+![A 3×3 vertical-edge filter applied to the photo: whiskers, eye outlines and the nose light up](docs/images/02_convolution.png)
+
+A *filter* (or *kernel*) is a tiny grid of weights, here 3 × 3. It slides across the image one position at a time. At each position, it multiplies the 9 pixels under it by its 9 weights and adds them up:
+
+$$\text{output}(x, y) = \sum_{i=-1}^{1} \sum_{j=-1}^{1} w_{i,j} \cdot \text{pixel}(x + i, y + j)$$
+
+The filter in the middle has negative weights on the left and positive weights on the right. Where the image is flat, the two sides cancel and the output is about 0. Where the brightness jumps from dark to light, as at a vertical whisker or the side of an eye, the output is large. That one filter has turned the photo into a map of **vertical edges**. Turning the same filter 90° finds horizontal edges (right).
+
+That's the whole trick of a convolutional neural network (CNN): **stack many filters, layer after layer**. The first layer finds edges and colours. The next layer runs filters over *those* maps, finding edges arranged into corners, stripes and curves. Deeper layers combine those into fur patterns, eyes and ear shapes.
+
+### 3. Learning: the network finds its own filters
+
+The filter above was written by hand. A real network has millions of weights; YOLO11s-cls has about 6.7 million. Nobody writes those. They are **learned from examples** in a loop:
+
+```mermaid
+flowchart LR
+    A["Show an image<br/>with its answer"] --> B["Forward pass<br/>network guesses"]
+    B --> C["Loss<br/>how wrong was it?"]
+    C --> D["Backpropagation<br/>which weights caused the error?"]
+    D --> E["Update<br/>nudge every weight a little"]
+    E --> A
+```
+
+1. **Forward pass.** An image goes through the network, which outputs a guess, such as "70% tabby cat".
+2. **Loss.** A single number measures how wrong the guess was. If the right answer was "Egyptian cat", the loss is high.
+3. **Backpropagation.** Calculus (the chain rule) works out, for every one of the millions of weights, which direction would have made the loss smaller. That direction is the *gradient*.
+4. **Update.** Every weight takes a small step against its gradient:
+
+$$w_{\text{new}} = w - \eta \cdot \frac{\partial \text{Loss}}{\partial w}$$
+
+where η, the *learning rate*, sets the step size. This is called **gradient descent**.
+
+![Gradient descent on a 2-weight loss surface, and the loss falling over 25 steps](docs/images/03_gradient_descent.png)
+
+The figure is *simulated* with just 2 weights so it can be drawn: each dot is one step, always moving downhill on the loss surface, and the error falls quickly at first and then levels off. A real network does exactly this in millions of dimensions, over millions of images.
+
+After training on ImageNet's 1.28 million photos, these are the 32 filters the first layer of YOLO11s-cls ended up with:
+
+![The 32 learned 3×3 colour filters from the first layer of YOLO11s-cls](docs/images/04_learned_filters.png)
+
+Nobody designed them. Training discovered that detecting **colour contrasts** (green against magenta, orange against blue) and **light-to-dark edges** in different directions is a useful first step, the same idea as the hand-made filter in section 2. This is what "learning patterns" means: the network adjusts its filters until they respond to the patterns that help it give the right answers.
+
+### 4. Layers build bigger patterns from smaller ones
+
+![The 4 strongest feature maps from layers 1, 3, 5, 7 and 10 of YOLO11s-cls for the photo of Mướp](docs/images/05_feature_maps.png)
+
+These are the network's real internal *feature maps* for Mướp's photo: each small image shows where one filter responded strongly (bright). Reading left to right:
+
+| Layer | Size | What its maps show |
+|---|---|---|
+| 1 | 112 × 112, 32 maps | Still looks like the photo: outlines of eyes, nose and whiskers, colour regions |
+| 3 | 56 × 56, 128 maps | Textures: fur stripes, whisker lines, the dark rings around the eyes |
+| 5 | 28 × 28, 256 maps | Parts: blobs over the eyes and nose; the photo is no longer recognisable |
+| 7 | 14 × 14, 256 maps | Larger parts and their layout; hard for a human to read |
+| 10 | 7 × 7, 512 maps | Abstract "cat-ness" features, each covering a large area of the face |
+
+Each step halves the size and adds more maps: the network trades *where* for *what*. With its final layer attached, the full network's top answers for this photo are **Egyptian cat 61%, tiger cat 30% and tabby 8%**, all ImageNet's names for kinds of striped cat. This project cuts the network off before that last layer and uses the 512 maps of layer 10 instead (step 6 below).
+
+### 5. YOLO: from patterns to boxes
+
+![The photo letterboxed to 640×640 with a 20×20 grid, each cell's cat score as a heat map, and 11 raw boxes merged into one](docs/images/06_yolo_grid_nms.png)
+
+YOLO11n runs the same kind of layers, then a *head* that predicts on three grids at once. Mướp's face fills the frame, so only the coarse **20 × 20 grid** (cells of 32 pixels, meant for large objects) responds:
+
+- **Left:** the photo is resized to 640 pixels and padded with grey bars (*letterboxing*), then divided into a 20 × 20 grid.
+- **Middle:** every cell outputs a "cat" score. The cells around the centre of Mướp's face are the confident ones, up to **0.85**; background cells stay near 0.
+- **Right:** **11** cells score above 0.05, and each proposes a box (white). Non-maximum suppression keeps the best one and deletes the boxes that overlap it, leaving **one box: cat 0.85**.
+
+How YOLO is built and trained is explained in [How YOLO works](#how-yolo-works).
+
+### 6. The fingerprint: 512 numbers per cat
+
+![The 512-number fingerprints of two Mướp photos and one Xám photo](docs/images/07_fingerprints.png)
+
+The box is cropped and passed through YOLO11s-cls up to layer 10. Each of its 512 maps is averaged into one number, giving a **fingerprint** of 512 numbers. Most numbers are near zero. A few dozen features fire strongly, and *which* ones fire describes the cat.
+
+- The two Mướp photos (different crops, angles and lighting) fire mostly the same features: similarity **0.973**.
+- Xám shares the "cat" features but not all of them: features 107 and 471 fire much more for orange Mướp, while 46, 268 and 334 fire more for grey Xám. Similarity to Mướp: **0.954**.
+
+Similarity is the **cosine similarity** of the two fingerprints, where 1.0 means identical. The differences are only a few hundredths, which is why the app compares carefully rather than just picking the closest photo.
+
+### 7. Telling Mướp from Xám
+
+Training takes 20 photos of each cat (here, random crops, rotations, flips and brightness changes of the example) and stores their fingerprints. Comparing every photo with every other shows the pattern the app relies on:
+
+![Similarity matrix: two bright blocks for same-cat pairs, darker blocks for Mướp–Xám pairs](docs/images/09_similarity_matrix.png)
+
+Photos of the **same cat** average **0.976** similarity (the two bright squares); photos of **different cats** average **0.923**. As long as that gap exists, the cats can be told apart.
+
+Squashing the 512 numbers down to 2 with PCA (principal component analysis) turns this into a map, where each dot is one training photo:
+
+![Fingerprint map: Mướp's photos form one cluster, Xám's another; three new frames shown as stars](docs/images/08_fingerprint_map.png)
+
+Three new frames, not in the training set, are placed on the map (stars). For each, the app averages the similarity to the **3 most similar photos** of each cat:
+
+| New frame | Mướp score | Xám score | Confidence | Label |
+|---|---|---|---|---|
+| New photo of Mướp | 0.995 | 0.947 | Mướp 92% | **Mướp 92%** |
+| New photo of Xám | 0.931 | 0.984 | Xám 93% | **Xám 93%** |
+| Blurry, half-orange half-grey frame | 0.936 | 0.916 | Mướp 73% | **Mướp 73%**, just above the 0.926 "Unknown" floor |
+
+The blurry frame lands between the clusters. It is still named, but only barely: with the confidence slider at 0.75, it would show **Not sure**. That's the behaviour you want for an unclear frame.
+
+### 8. From scores to a decision
+
+The **floor** is learned at Train: for each cat, it is how similar a genuine new photo of that cat usually is, minus a safety margin (here 0.926 for both cats). A frame whose best score is below the floor is **Unknown**, which catches strangers and other animals.
+
+The **confidence** comes from a softmax, which turns the gap between the two cats' scores into percentages:
+
+![Softmax curves: confidence of the best cat against the score gap, for temperatures 0.01, 0.02 and 0.05](docs/images/10_softmax.png)
+
+With the default temperature T = 0.02, a gap of 0.02 gives 73%, and a gap of 0.05 gives about 92%. A smaller T makes the app more decisive; a larger T makes it more cautious. Below the minimum confidence (60%), the label is **Not sure**.
+
+### 9. Live mode: one bad frame shouldn't flip the name
+
+![Simulated per-frame confidence with dips, and the smoother 8-frame average](docs/images/11_smoothing.png)
+
+In the webcam window, a single frame can mislead: Mướp turns her head, or the camera catches motion blur. This *simulated* example shows the single-frame confidence (grey) dropping below 60% several times; on its own, the label would flicker to Not sure. The app averages each cat's scores over the last 8 frames (orange). The dips are absorbed and the label stays **Mướp**.
+
+### Summary: what was learned, and by whom
+
+| Part | Learned from | What it learned |
+|---|---|---|
+| Filters in YOLO11n | COCO, 118,000 photos with boxes | What objects look like, and where their edges are |
+| Filters in YOLO11s-cls | ImageNet, 1.28 million photos | Patterns that tell kinds of things apart: fur, colour, faces |
+| Fingerprints of your photos | Your 15 to 30 photos per cat | Where *your* cats sit among those patterns |
+| Floors, confidence, smoothing | Simple rules on the numbers above | When to name a cat, say Not sure, or say Unknown |
+
+The deep learning (sections 2–5) was done once, by Ultralytics, on millions of images. Your part (sections 6–9) is fast, because it only measures where your cats sit in the space those networks already learned.
 
 ## How recognition works
 
@@ -122,13 +269,13 @@ The app names a cat with **k-nearest neighbours**: a new fingerprint belongs to 
    - **Not sure:** confidence is below the minimum (`UNKNOWN_THRESHOLD`, default 0.60).
    - **The cat's name** with its confidence, otherwise.
 
-Three illustrative cases with two cats, Mướp and Gray (floors around 0.92):
+Three illustrative cases with two cats, Mướp and Xám (floors around 0.92):
 
-| Case | Mướp score | Gray score | Confidence | Label |
+| Case | Mướp score | Xám score | Confidence | Label |
 |---|---|---|---|---|
 | New photo close to Mướp's cluster | 0.98 | 0.72 | Mướp 100% | Mướp 100% |
-| Halfway between the two clusters | 0.945 | 0.940 | Mướp 56%, Gray 44% | Not sure |
-| A neighbour's cat, far from both | 0.70 | 0.72 | Gray 73% | Unknown (0.72 is below Gray's floor) |
+| Halfway between the two clusters | 0.945 | 0.940 | Mướp 56%, Xám 44% | Not sure |
+| A neighbour's cat, far from both | 0.70 | 0.72 | Xám 73% | Unknown (0.72 is below Xám's floor) |
 
 The last row shows why the floor matters: percentages always add up to 100%, even for a cat the app has never seen, so confidence alone can't detect a stranger.
 
@@ -142,7 +289,7 @@ In the webcam window, a cat's scores wobble from frame to frame because of light
 - **No network training.** Adding a cat just adds saved fingerprints, so it takes seconds.
 - **The trade-off.** The fingerprint network was never taught to tell your two cats apart. If they look very alike, their clusters overlap and more frames come out as Not sure.
 
-When that happens, fine-tune a custom YOLO detector with one class per cat (for example Mướp and Gray), so the network learns exactly the differences that matter. The app's training photos can be turned into that labelled dataset automatically, since the detector already boxes the cat in each one.
+When that happens, fine-tune a custom YOLO detector with one class per cat (for example Mướp and Xám), so the network learns exactly the differences that matter. The app's training photos can be turned into that labelled dataset automatically, since the detector already boxes the cat in each one.
 
 ## How YOLO works
 
