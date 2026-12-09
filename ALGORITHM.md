@@ -2,6 +2,75 @@
 
 This document walks through every stage of the recognition pipeline as it runs in `core.py` and `live.py`, with the formulas, the settings that control each stage, and a worked example with real numbers. For a plain-language version with pictures, see ["How it works, explained simply" in the README](README.md#how-it-works-explained-simply). The reference numbers in square brackets, like [8], match the [list at the end](#references).
 
+## Before you start: what to learn first
+
+This document assumes some background. If a topic below is new to you, learn it first: each one takes an evening to a weekend with the free resources listed, and together they cover everything used in the sections that follow. If you only want the intuition, the [README guide](README.md#how-it-works-explained-simply) needs none of this.
+
+### Suggested learning path
+
+```mermaid
+flowchart LR
+    A["1 · Python + NumPy"] --> B["2 · Vectors and<br/>matrices"]
+    B --> C["3 · Derivatives and<br/>the chain rule"]
+    C --> D["4 · Probability<br/>basics"]
+    D --> E["5 · Images as arrays"]
+    E --> F["6 · Neural networks<br/>and training"]
+    F --> G["7 · CNNs"]
+    G --> H["8 · Object detection"]
+    H --> I["9 · Embeddings and<br/>nearest neighbours"]
+```
+
+### 1. Programming foundations
+
+| Topic | What you should be able to do | Where it's used here | Free resource |
+|---|---|---|---|
+| **Python basics** | Read functions, loops, lists, dictionaries, classes | All of `core.py`, `live.py`, `app.py` | [Official Python tutorial](https://docs.python.org/3/tutorial/) |
+| **NumPy arrays** | Create arrays, index and slice them, understand `shape`, `@` (matrix multiply), `axis=` in `mean` / `sort` | Images, fingerprints, similarity matrix (sections 4–6) | [NumPy: the absolute basics for beginners](https://numpy.org/doc/stable/user/absolute_beginners.html) |
+| **OpenCV basics** (optional) | Read and resize an image, draw a rectangle, open a webcam | Cropping (section 3), live window (section 8) | [OpenCV-Python tutorials](https://docs.opencv.org/4.x/d6/d00/tutorial_py_root.html) |
+
+### 2. Maths foundations
+
+| Topic | What you should understand | Where it's used here | Free resource |
+|---|---|---|---|
+| **Vectors** | A list of numbers as an arrow; length (norm); dot product; the angle between two vectors | Fingerprints, normalising, cosine similarity (sections 4.3, 6.1, 7) | [3Blue1Brown: Essence of linear algebra](https://www.3blue1brown.com/topics/linear-algebra), chapters 1–3 and 9 |
+| **Matrices** | A matrix as a table of numbers; matrix multiplication | Comparing all fingerprints at once, `Q @ E.T` (section 6.1) | Same series, chapters 3–4; [Khan Academy: linear algebra](https://www.khanacademy.org/math/linear-algebra) |
+| **Derivatives and the chain rule** | What a slope / gradient is; how the chain rule combines slopes | How YOLO and the classifier were trained (sections 2.6, and Step 3 of the README) | [3Blue1Brown: Essence of calculus](https://www.3blue1brown.com/topics/calculus), chapters 1–4 |
+| **Exponentials and logarithms** | What e^x does; why dividing by a small number before e^x exaggerates gaps | Softmax with temperature (section 6.3) | [Khan Academy: algebra 2, exponential models](https://www.khanacademy.org/math/algebra2) |
+| **Basic probability and statistics** | Probabilities that add up to 1; mean; percentiles | Confidence (6.3), the "Unknown" floor using the 5th percentile (5.3), smoothing by averaging (8) | [Khan Academy: statistics and probability](https://www.khanacademy.org/math/statistics-probability) |
+
+### 3. Machine-learning foundations
+
+| Topic | What you should understand | Where it's used here | Free resource |
+|---|---|---|---|
+| **Images as arrays** | A colour image is height × width × 3 numbers; RGB vs BGR order; resizing and cropping | Preparing images for both networks (sections 2.1, 4.1) | [Stanford CS231n: image classification notes](https://cs231n.github.io/classification/) |
+| **Neural networks and training** | Layers, weights, activation functions; loss; gradient descent; backpropagation | How the pretrained networks learned (2.6, 4.4) | [3Blue1Brown: Neural networks](https://www.3blue1brown.com/topics/neural-networks), chapters 1–4; reference [1], chapters 6–8 |
+| **Convolutional neural networks (CNNs)** | Convolution filters, stride, feature maps, pooling; why deep layers see bigger patterns | The backbone of both networks (2.2, 4.2) | [CS231n: convolutional networks](https://cs231n.github.io/convolutional-networks/); reference [1], chapter 9; references [2], [7] |
+| **Transfer learning** | Reusing a network trained on one dataset as a feature extractor for another task | Why fingerprints work with only a few photos (1, 4.4) | [CS231n: transfer learning](https://cs231n.github.io/transfer-learning/); references [21], [22] |
+| **Object detection** | Bounding boxes; confidence; IoU (intersection over union); non-maximum suppression; one-stage vs two-stage detectors | Stage 1 (section 2) | [Dive into Deep Learning, ch. 14: computer vision](https://d2l.ai/chapter_computer-vision/index.html); references [8], [17] |
+| **Embeddings, similarity and k-nearest neighbours** | Representing items as vectors; cosine similarity; classifying by the closest labelled examples | Stage 5 (section 6) and the worked example (7) | [CS231n: k-nearest neighbour section](https://cs231n.github.io/classification/#nearest-neighbor-classifier); reference [24] |
+| **Evaluation basics** | Accuracy; why you test on data the model hasn't seen (leave-one-out) | Self-test accuracy and floors (section 5.2–5.3) | [Google ML Crash Course: datasets, generalization](https://developers.google.com/machine-learning/crash-course) |
+
+### Check yourself
+
+You're ready for the rest of this document if you can answer these:
+
+1. Two vectors have length 1. Their dot product is 0.97. What does that say about the angle between them?
+2. Why does a 640 × 640 image give a 20 × 20 grid when the stride is 32?
+3. If boxes A and B overlap by half of their combined area, what is their IoU?
+4. Why should a photo's mirrored copy be removed when testing that photo (section 5.2)?
+5. Scores are 0.90 and 0.88. With softmax at temperature 0.02, is the app more or less than 70% sure?
+
+<details>
+<summary>Answers</summary>
+
+1. The angle is small (about 14°): the two fingerprints point almost the same way, so the photos look alike.
+2. 640 ÷ 32 = 20, so each grid cell covers a 32 × 32 pixel patch.
+3. 0.5. IoU is the overlapping area divided by the area the two boxes cover together.
+4. The mirrored copy is almost identical to the original, so leaving it in would make the test far too easy and the accuracy misleadingly high.
+5. The gap is 0.02, and 0.02 ÷ 0.02 = 1; 1 / (1 + e^−1) ≈ 73%, so more than 70%.
+
+</details>
+
 ## Contents
 
 1. [The big picture](#1-the-big-picture)
