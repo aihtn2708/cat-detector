@@ -1,6 +1,6 @@
 # How the cat detector works: the algorithm in detail
 
-This document walks through every stage of the recognition pipeline as it runs in `core.py` and `live.py`, with the formulas, the settings that control each stage, and a worked example with real numbers. For a shorter overview, see the "How recognition works" section of the [README](README.md).
+This document walks through every stage of the recognition pipeline as it runs in `core.py` and `live.py`, with the formulas, the settings that control each stage, and a worked example with real numbers. For a plain-language version with pictures, see ["How it works, explained simply" in the README](README.md#how-it-works-explained-simply). The reference numbers in square brackets, like [8], match the [list at the end](#references).
 
 ## Contents
 
@@ -24,11 +24,11 @@ The system answers two separate questions, with a different tool for each:
 
 | Question | Tool | Learned from |
 |---|---|---|
-| Where are the cats in this image? | YOLO11n object detector | COCO dataset (~118k images, 80 object classes), trained by Ultralytics |
-| What does this cat look like, as numbers? | YOLO11s-cls image classifier, minus its last layer | ImageNet (~1.28M images, 1,000 classes), trained by Ultralytics |
-| Which of *my* cats is it? | k-nearest neighbours on fingerprints | Your 15 to 30 photos per cat |
+| Where are the cats in this image? | YOLO11n object detector [8, 19] | COCO dataset (~118k images, 80 object classes) [10], trained by Ultralytics |
+| What does this cat look like, as numbers? | YOLO11s-cls image classifier, minus its last layer [19] | ImageNet (~1.28M images, 1,000 classes) [5], trained by Ultralytics |
+| Which of *my* cats is it? | k-nearest neighbours on fingerprints [24] | Your 15 to 30 photos per cat |
 
-Only the last row involves your data, and it involves no neural-network training at all. This approach is called **transfer learning with a frozen feature extractor**: a network trained on a large general dataset is reused as-is, and only a lightweight decision rule is fitted to the new task.
+Only the last row involves your data, and it involves no neural-network training at all. This approach is called **transfer learning with a frozen feature extractor** [21, 22]: a network trained on a large general dataset is reused as-is, and only a lightweight decision rule is fitted to the new task.
 
 ```mermaid
 flowchart TD
@@ -67,7 +67,7 @@ YOLO11n is the smallest model of the YOLO11 family: about **2.6 million paramete
 | Part | What it does |
 |---|---|
 | **Backbone** | Stacked convolution blocks (`Conv`, `C3k2`) shrink the image step by step while extracting features, ending in an `SPPF` block (pools at several sizes to see context) and a `C2PSA` block (a small self-attention layer that lets distant parts of the image inform each other). |
-| **Neck** | A feature pyramid (FPN + PAN) mixes coarse, high-level features with fine, detailed ones, so small and large cats are both found. |
+| **Neck** | A feature pyramid (FPN [12] + PAN [13]) mixes coarse, high-level features with fine, detailed ones, so small and large cats are both found. |
 | **Head** | Predicts boxes at three scales. Each output cell predicts one box and 80 class scores. |
 
 The three scales have *strides* of 8, 16 and 32 pixels. For a 640×640 input that gives grids of 80×80, 40×40 and 20×20 cells:
@@ -80,7 +80,7 @@ Fine grids catch small or distant cats; coarse grids catch cats that fill the fr
 
 ### 2.3 How one cell describes a box
 
-YOLO11 is *anchor-free*: each cell predicts the distances from its own centre to the box's left, top, right and bottom edges. Instead of predicting each distance as a single number, it predicts a probability distribution over 16 possible values (`reg_max = 16`) and takes the expected value. This is called **Distribution Focal Loss (DFL)** box regression, and it gives sharper edges when the boundary is blurry, such as fluffy fur.
+YOLO11 is *anchor-free*: each cell predicts the distances from its own centre to the box's left, top, right and bottom edges. Instead of predicting each distance as a single number, it predicts a probability distribution over 16 possible values (`reg_max = 16`) and takes the expected value. This is called **Distribution Focal Loss (DFL)** box regression [14], and it gives sharper edges when the boundary is blurry, such as fluffy fur.
 
 Each cell also outputs 80 class scores, each squashed to 0–1 with a sigmoid. A box's **confidence** is its highest class score. There is no separate "is there an object here" score in YOLO11.
 
@@ -96,6 +96,8 @@ Each cell also outputs 80 class scores, each squashed to 0–1 with a sigmoid. A
 Then every candidate with confidence below `DETECT_CONFIDENCE` (0.35 in live mode, 0.25 when building training data) is dropped.
 
 ### 2.5 Non-maximum suppression (NMS)
+
+NMS is a long-standing step in computer vision [17].
 
 One cat typically lights up several neighbouring cells, so many boxes cover the same cat. NMS keeps only the best one. Overlap is measured with **Intersection over Union (IoU)**:
 
@@ -115,7 +117,7 @@ Ultralytics runs NMS **per class**, so a "cat" box and a "dog" box on the same a
 
 ### 2.6 How YOLO11n was trained (background)
 
-You don't retrain it, but it helps to know what it learned. Ultralytics trained it on COCO with three losses added together: a **CIoU loss** (box overlap, also penalising wrong centre and aspect ratio), the **DFL loss** (the edge distributions above) and a **binary cross-entropy loss** on the 80 class scores. A *task-aligned assigner* decides which cells are responsible for each real object during training.
+You don't retrain it, but it helps to know what it learned. Ultralytics trained it on COCO with three losses added together: a **CIoU loss** [15] (box overlap, also penalising wrong centre and aspect ratio), the **DFL loss** (the edge distributions above) and a **binary cross-entropy loss** on the 80 class scores. A *task-aligned assigner* [16] decides which cells are responsible for each real object during training.
 
 ---
 
@@ -164,7 +166,7 @@ As the image moves through the stack, each layer combines the previous layer's f
 | Middle `C3k2` blocks | Textures: tabby stripes, patches, spots | 28×28, 14×14 |
 | Last `C3k2` + `C2PSA` | Parts and shapes: ear shape, eye placement, face mask, overall body colour | 7×7 |
 
-`model.embed()` stops one layer before the end: it takes the output of the `C2PSA` layer (the second-to-last layer), a stack of 512 feature maps of 7×7, and **averages each map over its 49 positions** (global average pooling). The result is a list of **512 numbers**. Each number roughly answers "how strongly does feature *j* appear anywhere in this cat?".
+`model.embed()` stops one layer before the end: it takes the output of the `C2PSA` layer (the second-to-last layer), a stack of 512 feature maps of 7×7, and **averages each map over its 49 positions** (global average pooling [23]). The result is a list of **512 numbers**. Each number roughly answers "how strongly does feature *j* appear anywhere in this cat?".
 
 The final `Classify` layer, which would turn those 512 numbers into scores for 1,000 ImageNet classes ("tabby cat", "Egyptian cat", "tiger cat"…), is not used.
 
@@ -178,7 +180,7 @@ After this, only the *direction* of the vector carries information, not how stro
 
 ### 4.4 Why a network trained on other images works
 
-ImageNet contains many cat, animal and texture classes, so the network had to learn features that separate a tabby from a tortoiseshell, a long-haired cat from a short-haired one, and black fur from grey. Those same features usually separate *your* two cats too, especially if they differ in colour or pattern. They are less reliable for two cats of the same colour and coat, because the network was never asked to tell individuals apart.
+ImageNet [5] contains many cat, animal and texture classes, so the network had to learn features that separate a tabby from a tortoiseshell, a long-haired cat from a short-haired one, and black fur from grey. Those same features usually separate *your* two cats too, especially if they differ in colour or pattern; features from networks trained this way are known to transfer well to new recognition tasks [21, 22]. They are less reliable for two cats of the same colour and coat, because the network was never asked to tell individuals apart.
 
 ---
 
@@ -232,6 +234,8 @@ P5 is the 5th percentile: 95% of that cat's real photos scored above it. The mar
 
 ## 6. Stage 5: naming a cat with k-nearest neighbours
 
+k-nearest neighbours is a classic classification rule: label a new example by the labelled examples closest to it [24].
+
 **Code:** `CatBrain._class_scores()`, `confidences()` and `decide()`.
 
 ### 6.1 Cosine similarity
@@ -259,6 +263,8 @@ This is a middle ground between two simpler rules:
 | **Top-3 mean** | Needs agreement from a few photos but still rewards a close pose match. |
 
 ### 6.3 Softmax with temperature
+
+Dividing scores by a temperature before the softmax is a standard way to control how peaked the output is [26].
 
 The scores are turned into percentages that add up to 100%:
 
@@ -291,7 +297,7 @@ else:                          → best, conf_best
 
 `threshold` is `UNKNOWN_THRESHOLD` (0.60), also adjustable with the slider in tab 4 and the + / − keys in the live window.
 
-The order matters. Confidence is *relative*: it only says which of your cats is the better match, and it always adds up to 100%. A stranger cat can still get "99% Xám" if it is slightly closer to Xám than to Mướp. The floor is *absolute*: it checks the raw similarity against what is normal for that cat, so it catches strangers.
+The order matters. Confidence is *relative*: it only says which of your cats is the better match, and it always adds up to 100%. A stranger cat can still get "99% Bò" if it is slightly closer to Bò than to Mướp. The floor is *absolute*: it checks the raw similarity against what is normal for that cat, so it catches strangers. Score-based rejection like this is a common baseline for spotting inputs unlike the training data [28].
 
 ---
 
@@ -306,23 +312,23 @@ To make the arithmetic visible, imagine fingerprints with 3 numbers instead of 5
 | Mướp 1 | 0.943 | 0.314 | 0.105 |
 | Mướp 2 | 0.873 | 0.436 | 0.218 |
 | Mướp 3 | 0.921 | 0.217 | 0.325 |
-| Xám 1 | 0.206 | 0.928 | 0.309 |
-| Xám 2 | 0.318 | 0.848 | 0.424 |
-| Xám 3 | 0.101 | 0.858 | 0.504 |
+| Bò 1 | 0.206 | 0.928 | 0.309 |
+| Bò 2 | 0.318 | 0.848 | 0.424 |
+| Bò 3 | 0.101 | 0.858 | 0.504 |
 
-Think of f₁ as "orange-ness", f₂ as "grey-ness" and f₃ as "white patches". Mướp's photos point mostly along f₁, Xám's along f₂.
+Think of f₁ as "orange fur", f₂ as "black fur" and f₃ as "white patches". Mướp, an orange tabby, points mostly along f₁; Bò, a black-and-white tuxedo cat, points along f₂ with some f₃.
 
-**Floors learned at Train.** Each Mướp photo's average similarity to the other two Mướp photos is 0.977, 0.976 and 0.970; the 5th percentile is 0.971, so Mướp's floor is 0.971 − 0.05 = **0.921**. Xám's comes out at **0.924** the same way.
+**Floors learned at Train.** Each Mướp photo's average similarity to the other two Mướp photos is 0.977, 0.976 and 0.970; the 5th percentile is 0.971, so Mướp's floor is 0.971 − 0.05 = **0.921**. Bò's comes out at **0.924** the same way.
 
 **Three new frames**
 
-| Frame | Fingerprint | Similarity to Mướp 1, 2, 3 | Similarity to Xám 1, 2, 3 | Mướp score | Xám score | Confidence | Result |
+| Frame | Fingerprint | Similarity to Mướp 1, 2, 3 | Similarity to Bò 1, 2, 3 | Mướp score | Bò score | Confidence | Result |
 |---|---|---|---|---|---|---|---|
 | A: Mướp at the bowl | (0.925, 0.315, 0.210) | 0.994, 0.991, 0.989 | 0.549, 0.651, 0.470 | 0.991 | 0.557 | Mướp 100% | **Mướp 100%** |
 | B: blurry, half in shadow | (0.654, 0.654, 0.381) | 0.862, 0.939, 0.867 | 0.860, 0.924, 0.819 | 0.889 | 0.868 | Mướp 75% | **Unknown** (0.889 < Mướp's floor 0.921) |
-| C: a white neighbour's cat | (0.102, 0.205, 0.973) | 0.263, 0.391, 0.455 | 0.513, 0.619, 0.677 | 0.370 | 0.603 | Xám 100% | **Unknown** (0.603 < Xám's floor 0.924) |
+| C: an all-white neighbour's cat | (0.102, 0.205, 0.973) | 0.263, 0.391, 0.455 | 0.513, 0.619, 0.677 | 0.370 | 0.603 | Bò 100% | **Unknown** (0.603 < Bò's floor 0.924) |
 
-Mướp's score for frame B is the mean of all three similarities (0.862 + 0.939 + 0.867) / 3 = 0.889; Xám's is 0.868. The gap of 0.022 gives e^(0.022 / 0.02) ≈ 3.0, so Mướp gets 3.0 / (3.0 + 1) ≈ 75%.
+Mướp's score for frame B is the mean of all three similarities (0.862 + 0.939 + 0.867) / 3 = 0.889; Bò's is 0.868. The gap of 0.022 gives e^(0.022 / 0.02) ≈ 3.0, so Mướp gets 3.0 / (3.0 + 1) ≈ 75%.
 
 Step by step for frame A's first similarity:
 
@@ -334,7 +340,7 @@ Step by step for frame A's first similarity:
 
 Frame B shows the floor at work even when confidence looks acceptable: 75% would pass the 0.60 threshold, but the raw similarity of 0.889 is lower than any real Mướp photo produced in training, so the app refuses to guess. With a larger `UNKNOWN_MARGIN` (for example 0.08, floor 0.891) the result would still be Unknown; at 0.10 (floor 0.871) it would become **Mướp 75%**.
 
-Frame C shows why confidence alone is not enough: the stranger gets "Xám 100%", because it is *relatively* closer to Xám, but its similarity of 0.603 is far below anything a real Xám photo produces.
+Frame C shows why confidence alone is not enough: the stranger gets "Bò 100%", because it is *relatively* closer to Bò, but its similarity of 0.603 is far below anything a real Bò photo produces.
 
 ---
 
@@ -396,7 +402,7 @@ All in `core.py` unless noted.
 | Setting | Default | Raise it to… | Lower it to… |
 |---|---|---|---|
 | `DETECT_CONFIDENCE` (`--conf` in live) | 0.35 | Reduce false boxes on cushions and bags | Catch cats in the dark or far away |
-| `DETECT_CLASSES` | [15, 16] | — | `[15]` if dogs live in the house too |
+| `DETECT_CLASSES` | `[15, 16]` (cat, dog) | — | `[15]` if dogs live in the house too |
 | `CROP_PADDING` | 0.08 | Include more surroundings (ears, tail) | Exclude background (another cat nearby) |
 | `TOP_K` | 3 | Smooth over more photos (needs 30+ per cat) | Reward exact pose matches |
 | `TEMPERATURE` | 0.02 | Make the app more cautious (lower percentages) | Make it more decisive |
@@ -417,6 +423,56 @@ Change one setting at a time, press **Train** again if it affects training (`UNK
 | Two cats with the same coat get confused | The fingerprint network learned *categories* (breeds, colours), not individuals | Add more varied photos; try `yolo11m-cls.pt`; or fine-tune a detector with one class per cat (see README) |
 | Colour changes under lamp light or IR night vision | Colour features dominate the fingerprint | Add training photos taken in those conditions, from the actual camera |
 | Both cats close together get one box | Boxes overlapping by more than 60% are merged by the cross-class dedupe | Lower the dedupe IoU in `detect()` to around 0.45 |
-| The percentages are not true probabilities | Softmax with a fixed temperature is a scaling rule, not a calibrated model | Fit T on the self-test results, or switch to logistic regression on the fingerprints |
+| The percentages are not true probabilities | Softmax with a fixed temperature is a scaling rule, not a calibrated model [27] | Fit T on the self-test results, or switch to logistic regression on the fingerprints |
 | A partly hidden cat restarts its smoothing history | The tracker forgets a track as soon as one frame has no matching box | Keep tracks alive for a few missed frames |
 | Floors are rough with few photos | The 5th percentile of 15 numbers is close to the minimum | Use 25+ photos per cat |
+
+---
+
+## References
+
+The same list as in the README.
+
+**Deep learning basics**
+
+1. Goodfellow, I., Bengio, Y. & Courville, A. (2016). *Deep Learning*. MIT Press. [deeplearningbook.org](https://www.deeplearningbook.org)
+2. LeCun, Y., Bottou, L., Bengio, Y. & Haffner, P. (1998). Gradient-based learning applied to document recognition. *Proceedings of the IEEE*, 86(11), 2278–2324. [doi:10.1109/5.726791](https://doi.org/10.1109/5.726791)
+3. Rumelhart, D. E., Hinton, G. E. & Williams, R. J. (1986). Learning representations by back-propagating errors. *Nature*, 323, 533–536. [doi:10.1038/323533a0](https://doi.org/10.1038/323533a0)
+4. LeCun, Y., Bengio, Y. & Hinton, G. (2015). Deep learning. *Nature*, 521, 436–444. [doi:10.1038/nature14539](https://doi.org/10.1038/nature14539)
+5. Russakovsky, O. et al. (2015). ImageNet Large Scale Visual Recognition Challenge. *International Journal of Computer Vision*, 115, 211–252. [arXiv:1409.0575](https://arxiv.org/abs/1409.0575)
+6. Krizhevsky, A., Sutskever, I. & Hinton, G. E. (2012). ImageNet classification with deep convolutional neural networks. *Advances in Neural Information Processing Systems 25*. [NeurIPS proceedings](https://papers.nips.cc/paper/4824-imagenet-classification-with-deep-convolutional-neural-networks)
+7. Zeiler, M. D. & Fergus, R. (2014). Visualizing and understanding convolutional networks. *ECCV*. [arXiv:1311.2901](https://arxiv.org/abs/1311.2901)
+
+**Finding objects (YOLO)**
+
+8. Redmon, J., Divvala, S., Girshick, R. & Farhadi, A. (2016). You Only Look Once: Unified, real-time object detection. *CVPR*. [arXiv:1506.02640](https://arxiv.org/abs/1506.02640)
+9. Girshick, R., Donahue, J., Darrell, T. & Malik, J. (2014). Rich feature hierarchies for accurate object detection and semantic segmentation. *CVPR*. [arXiv:1311.2524](https://arxiv.org/abs/1311.2524)
+10. Lin, T.-Y. et al. (2014). Microsoft COCO: Common Objects in Context. *ECCV*. [arXiv:1405.0312](https://arxiv.org/abs/1405.0312)
+11. Redmon, J. & Farhadi, A. (2018). YOLOv3: An incremental improvement. [arXiv:1804.02767](https://arxiv.org/abs/1804.02767)
+12. Lin, T.-Y., Dollár, P., Girshick, R., He, K., Hariharan, B. & Belongie, S. (2017). Feature pyramid networks for object detection. *CVPR*. [arXiv:1612.03144](https://arxiv.org/abs/1612.03144)
+13. Liu, S., Qi, L., Qin, H., Shi, J. & Jia, J. (2018). Path aggregation network for instance segmentation. *CVPR*. [arXiv:1803.01534](https://arxiv.org/abs/1803.01534)
+14. Li, X. et al. (2020). Generalized focal loss: Learning qualified and distributed bounding boxes for dense object detection. *NeurIPS*. [arXiv:2006.04388](https://arxiv.org/abs/2006.04388)
+15. Zheng, Z. et al. (2020). Distance-IoU loss: Faster and better learning for bounding box regression. *AAAI*. [arXiv:1911.08287](https://arxiv.org/abs/1911.08287)
+16. Feng, C., Zhong, Y., Gao, Y., Scott, M. R. & Huang, W. (2021). TOOD: Task-aligned one-stage object detection. *ICCV*. [arXiv:2108.07755](https://arxiv.org/abs/2108.07755)
+17. Neubeck, A. & Van Gool, L. (2006). Efficient non-maximum suppression. *18th International Conference on Pattern Recognition (ICPR)*, 3, 850–855. [doi:10.1109/ICPR.2006.479](https://doi.org/10.1109/ICPR.2006.479)
+18. Wang, A. et al. (2024). YOLOv10: Real-time end-to-end object detection. [arXiv:2405.14458](https://arxiv.org/abs/2405.14458)
+19. Jocher, G. & Qiu, J. (2024). Ultralytics YOLO11 (software). [github.com/ultralytics/ultralytics](https://github.com/ultralytics/ultralytics)
+20. Jocher, G. et al. (2026). Ultralytics YOLO26: Unified real-time end-to-end vision models. [arXiv:2606.03748](https://arxiv.org/abs/2606.03748)
+
+**Describing and comparing cats**
+
+21. Razavian, A. S., Azizpour, H., Sullivan, J. & Carlsson, S. (2014). CNN features off-the-shelf: An astounding baseline for recognition. *CVPR Workshops*. [arXiv:1403.6382](https://arxiv.org/abs/1403.6382)
+22. Yosinski, J., Clune, J., Bengio, Y. & Lipson, H. (2014). How transferable are features in deep neural networks? *NeurIPS*. [arXiv:1411.1792](https://arxiv.org/abs/1411.1792)
+23. Lin, M., Chen, Q. & Yan, S. (2014). Network in network. *ICLR*. [arXiv:1312.4400](https://arxiv.org/abs/1312.4400)
+24. Cover, T. & Hart, P. (1967). Nearest neighbor pattern classification. *IEEE Transactions on Information Theory*, 13(1), 21–27. [doi:10.1109/TIT.1967.1053964](https://doi.org/10.1109/TIT.1967.1053964)
+25. Pearson, K. (1901). On lines and planes of closest fit to systems of points in space. *Philosophical Magazine*, 2(11), 559–572. [doi:10.1080/14786440109462720](https://doi.org/10.1080/14786440109462720)
+
+**Making the decision**
+
+26. Hinton, G., Vinyals, O. & Dean, J. (2015). Distilling the knowledge in a neural network. [arXiv:1503.02531](https://arxiv.org/abs/1503.02531)
+27. Guo, C., Pleiss, G., Sun, Y. & Weinberger, K. Q. (2017). On calibration of modern neural networks. *ICML*. [arXiv:1706.04599](https://arxiv.org/abs/1706.04599)
+28. Hendrycks, D. & Gimpel, K. (2017). A baseline for detecting misclassified and out-of-distribution examples in neural networks. *ICLR*. [arXiv:1610.02136](https://arxiv.org/abs/1610.02136)
+
+**Example photo**
+
+29. van der Walt, S. et al. (2014). scikit-image: Image processing in Python. *PeerJ*, 2, e453. [doi:10.7717/peerj.453](https://doi.org/10.7717/peerj.453). Photo: "Chelsea the cat", CC0.
